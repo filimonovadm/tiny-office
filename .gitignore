@@ -3,3 +3,5 @@
 /settings.toml
 __pycache__/
 .DS_Store
+/tests/fake/build/
+*.egg-info/

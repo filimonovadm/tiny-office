@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tiny-office-fake"
+version = "0"
+
+[project.scripts]
+claude = "fake:claude"
+gh = "fake:gh"
+
+[tool.setuptools]
+py-modules = ["fake"]

@@ -2,18 +2,18 @@
 """Task runner of the game: GitHub issues -> claude -p in a worktree -> checks -> draft PR."""
 import argparse
 import datetime as dt
-import fcntl
 import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import tomllib
 from pathlib import Path
+
+import system
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"          # everything the game writes down, git does not see it
@@ -68,7 +68,7 @@ def emit(stage, task=None, **data):
             event |= {"repo": task["repo"], "num": task["num"], "title": task["title"]}
         tmp = STATE.with_suffix(".tmp")
         tmp.write_text(json.dumps({"pid": os.getpid(), "events": (events + [event])[-60:]}, ensure_ascii=False))
-        tmp.replace(STATE)
+        system.swap(tmp, STATE)
     except Exception as e:
         print(f"office event was not saved: {e}", file=sys.stderr)
 
@@ -90,7 +90,7 @@ def save_json(path, data):
     path.parent.mkdir(exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
-    tmp.replace(path)
+    system.swap(tmp, path)
 
 
 def order_file(repo, num):
@@ -126,8 +126,7 @@ class Infra(Exception):
 
 def clean_env():
     # Minimal environment: no cloud credentials or tokens from the parent shell.
-    keep = ("HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "SSH_AUTH_SOCK")
-    env = {k: os.environ[k] for k in keep if k in os.environ}
+    env = {k: os.environ[k] for k in system.KEEP if k in os.environ}
     if claude_home():
         env["CLAUDE_CONFIG_DIR"] = claude_home()
     return env | {"LANG": "en_US.UTF-8", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
@@ -151,7 +150,7 @@ GITHUB = "credential.https://github.com.helper="   # over https git signs in the
 
 
 def git(*args, cwd=None):
-    return sh("git", "-c", "core.hooksPath=/dev/null", "-c", GITHUB, "-c", GITHUB + "!gh auth git-credential", *args, cwd=cwd)
+    return sh("git", "-c", "core.hooksPath=/dev/null", "-c", "core.longpaths=true", "-c", GITHUB, "-c", GITHUB + "!gh auth git-credential", *args, cwd=cwd)
 
 
 def run_limited(cmd, cwd, stdin, minutes):
@@ -161,7 +160,7 @@ def run_limited(cmd, cwd, stdin, minutes):
     try:
         out, err = p.communicate(stdin, timeout=minutes * 60)
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
+        system.kill_tree(p)
         p.communicate()
         raise Blocked(f"timeout after {minutes} min")
     return p.returncode, out, err
@@ -176,7 +175,7 @@ def run_live(cmd, cwd, stdin, minutes, heard):
 
         def stop():
             late.set()
-            os.killpg(p.pid, signal.SIGKILL)
+            system.kill_tree(p)
         timer = threading.Timer(minutes * 60, stop)
         timer.start()
         try:
@@ -279,7 +278,8 @@ def basic_checks(wt):
     for f in filter(None, files):
         path, name = "./" + f, Path(f).name
         if f.endswith((".sh", ".bash")):
-            yield f"syntax {f}", ["bash", "-n", path]
+            if system.bash():
+                yield f"syntax {f}", [system.bash(), "-n", path]
             if shutil.which("shellcheck"):
                 yield f"shellcheck {f}", ["shellcheck", "-S", "error", path]
         elif f.endswith(".py"):
@@ -291,7 +291,7 @@ def basic_checks(wt):
 def checks_for(repo, wt):
     own = CFG["repos"].get(repo, {}).get("checks")
     if own:
-        return [(c["name"], ["/bin/sh", "-c", c["run"]]) for c in own]
+        return [(c["name"], [system.bash() or "sh", "-c", c["run"]]) for c in own]
     return list(basic_checks(wt))
 
 
@@ -560,9 +560,7 @@ def main():
         # launchd runs a missed job on wake-up; do not start a night shift at 9 am.
         return print("outside the window, exit")
     lock = open(DATA / ".lock", "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    if not system.lock(lock):
         sys.exit("another dispatcher is running")
 
     records, stopped = [], None

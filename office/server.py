@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import dispatcher as d
 import orders
+import system
 from orders import Refused
 
 PORT = int(os.environ.get("GAME_PORT", 8766))
@@ -31,7 +32,6 @@ LABELS = {d.QUEUED: ("1d4ed8", "Queued for the night dispatcher"), d.RUNNING: ("
 cache = {"issues": [], "at": 0.0, "error": None, "update": 0}
 refreshing, writing, launching = threading.Lock(), threading.Lock(), threading.RLock()
 shift = None   # the running dispatcher process
-awake = None   # keeps the computer from falling asleep while somebody has work
 offered = {}   # commits shown to the boss: only these can be previewed
 
 
@@ -113,13 +113,7 @@ def hours(data):
 
 
 def stay_awake():
-    global awake
-    wanted, on = bool(office()["queue"]) and bool(shutil.which("caffeinate")), awake is not None and awake.poll() is None
-    if wanted and not on:
-        awake = subprocess.Popen(["caffeinate", "-is", "-w", str(os.getpid())])
-    elif on and not wanted:
-        awake.terminate()
-        awake.wait()
+    system.stay_awake(bool(office()["queue"]))
 
 
 def refresh():
@@ -188,18 +182,9 @@ def update(_):
     if test.returncode:
         d.git("reset", "--keep", old, cwd=d.ROOT)
         raise Refused("Новая версия не запускается, оставил прежнюю: " + test.stderr.strip().splitlines()[-1][:200])
-    os.environ["NO_BROWSER"] = "1"
-    if awake is not None:
-        awake.terminate()
-    threading.Timer(0.7, os.execv, (sys.executable, [sys.executable, str(d.ROOT / "game.py")])).start()
-
-
-def alive(pid):
-    try:
-        os.kill(pid, 0)
-        return True
-    except (OSError, TypeError):
-        return False
+    if not system.WINDOWS:
+        system.let_sleep()
+    threading.Timer(0.7, system.restart, [str(d.ROOT / "game.py")]).start()
 
 
 def launch():
@@ -255,7 +240,7 @@ def state():
     with launching:
         follow(events)
     starting = shift is not None and shift.poll() is None   # poll() also reaps the finished process
-    running = bool(events) and events[-1]["stage"] != "shift_end" and alive(saved["pid"])
+    running = bool(events) and events[-1]["stage"] != "shift_end" and system.alive(saved["pid"])
     o = office()
     ready = [job for job, _, who in o["queue"] if working(o["hours"][who])]
     return {"running": running, "busy": running or starting or bool(ready), "events": events, "waiting": ready,
@@ -526,9 +511,9 @@ def setup(_):
         pass
     return {"tools": [
         {"name": "Claude Code", "found": bool(shutil.which("claude")), "ok": signed_in,
-         "get": "curl -fsSL https://claude.ai/install.sh | bash", "login": "claude auth login"},
+         "get": system.how_to_get()["claude"], "login": "claude auth login"},
         {"name": "GitHub", "found": bool(shutil.which("gh")), "ok": ask("gh", "auth", "status", "--hostname", "github.com")[0],
-         "get": "brew install gh" if sys.platform == "darwin" else "https://cli.github.com", "login": "gh auth login"}]}
+         "get": system.how_to_get()["gh"], "login": "gh auth login"}]}
 
 
 DRAFT_RULES = """You turn the player's words into one small task for a coding agent that improves a browser game.
@@ -606,6 +591,7 @@ def clockwork():
 class Server(ThreadingHTTPServer):
     request_queue_size = 64
     daemon_threads = True
+    allow_reuse_address = not system.WINDOWS   # there it would let two games share one address
 
 
 class Handler(BaseHTTPRequestHandler):
