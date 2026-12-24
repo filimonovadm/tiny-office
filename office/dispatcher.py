@@ -15,19 +15,20 @@ import threading
 import tomllib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"          # everything the game writes down, git does not see it
 CFG = tomllib.loads((ROOT / "config.toml").read_text())
 if (ROOT / "settings.toml").exists():   # personal, never committed
     CFG |= tomllib.loads((ROOT / "settings.toml").read_text())
 CFG["repos"] = {CFG["home"]: CFG["room"]} if CFG["home"] else {}
 CFG["allowed_authors"] = CFG["allowed_authors"] or [CFG["home"].split("/")[0]]
-RESIDENTS = tomllib.loads((ROOT / "residents.toml").read_text())
+RESIDENTS = tomllib.loads((ROOT / "agents" / "residents.toml").read_text())
 WHO = re.compile(r"<!-- who: (\w+) -->")   # written into the issue by the game
-REPOS = ROOT / "repos.json"   # repositories connected from the game page
-ORDERS = ROOT / "orders"      # one file per issue taken from them
-MINE = ROOT / "my-agents"     # instructions changed by the boss; the originals stay in agents/
+REPOS = DATA / "repos.json"   # repositories connected from the game page
+ORDERS = DATA / "orders"      # one file per issue taken from them
+MINE = DATA / "my-agents"     # instructions changed by the boss; the originals stay in agents/
 MODELS = ("haiku", "sonnet", "opus")
-STOP = ROOT / ".stop"         # finish the current task, then end the shift
+STOP = DATA / ".stop"         # finish the current task, then end the shift
 QUEUED, RUNNING, REVIEW, BLOCKED = "night", "night-running", "night-review", "night-blocked"
 STATUS = {QUEUED: "queued", RUNNING: "running", REVIEW: "review", BLOCKED: "blocked"}
 REQUIRED = ("## Goal", "## Acceptance criteria")
@@ -35,7 +36,23 @@ LETTER = "=== PULL REQUEST ==="
 SIGN = "\n\n---\n*Written by an AI agent (Claude Code). The project's tests were not run. Review before merging.*"
 
 
-STATE = ROOT / "state.json"
+STATE = DATA / "state.json"
+
+
+def settle():
+    """Make the data folder. Older versions kept the same files beside the code: move them in."""
+    DATA.mkdir(exist_ok=True)
+    for name in ("state.json", "office.json", "repos.json", "orders", "my-agents", "logs", "reports", "work"):
+        old, new = ROOT / name, DATA / name
+        if not old.exists() or new.exists():
+            continue
+        old.rename(new)
+        if name == "work":   # git remembers full paths of its worktrees, finished orders too
+            for clone in new.glob("*/clone"):
+                trees = [str(p) for p in clone.parent.iterdir() if p.is_dir() and p != clone]
+                subprocess.run(["git", "worktree", "repair", *trees], cwd=clone, capture_output=True, timeout=60)
+            for f in (DATA / "orders").glob("*.json"):
+                f.write_text(f.read_text().replace(json.dumps(f"{old}/")[1:-1], json.dumps(f"{new}/")[1:-1]))
 
 
 def emit(stage, task=None, **data):
@@ -212,7 +229,7 @@ def helpers(task, line, calls):
             emit("helper", task, who=calls[part["tool_use_id"]], busy=False)
 
 
-def ask_claude(prompt, cwd, log, who=None, rules="night-rules.md", team=(), task=None):
+def ask_claude(prompt, cwd, log, who=None, rules="room.md", team=(), task=None):
     """Files only, inside cwd only. Instructions, agents and hooks lying in the repository itself are not loaded."""
     tools = ["Read", "Edit", "Write", "Grep", "Glob"]
     model, extra = CFG["model"], []
@@ -234,7 +251,7 @@ def ask_claude(prompt, cwd, log, who=None, rules="night-rules.md", team=(), task
     cmd = ["claude", "-p", "--restricted", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
            "--tools", ",".join(tools), "--permission-mode", "acceptEdits", "--permission-prompts", "none",
            "--model", model, "--max-budget-usd", str(CFG["budget_usd"]), *extra,
-           "--append-system-prompt", (ROOT / rules).read_text(),
+           "--append-system-prompt", (ROOT / "rules" / rules).read_text(),
            "--no-session-persistence", "--output-format", "stream-json", "--verbose"]
     calls, res = {}, None
     code, lines, err = run_live(cmd, cwd, prompt, CFG["timeout_minutes"], lambda line: helpers(task, line, calls))
@@ -311,7 +328,7 @@ def check_diff(wt, repo, mine=False):
 
 def prepare(task):
     repo, slug = task["repo"], task["repo"].replace("/", "__")
-    clone = ROOT / "work" / slug / "clone"
+    clone = DATA / "work" / slug / "clone"
     if not clone.exists():
         clone.parent.mkdir(parents=True, exist_ok=True)
         if task.get("order"):   # links in somebody's repository become plain files and cannot lead outside
@@ -427,7 +444,7 @@ def execute(task, logs, rec):
     rec["worktree"] = str(wt)
     found = WHO.search(task["body"])
     who = task.get("who") or (found[1] if found else None)
-    rules = "order-rules.md" if task.get("order") else "night-rules.md"
+    rules = "order.md" if task.get("order") else "room.md"
     base = f"# {task['title']}\n{WHO.sub('', task['body'])}"
     if task.get("continued"):
         base += ("\n\n---\nThe working directory already contains your previous version of this task. "
@@ -510,7 +527,7 @@ def deliver(task, wt, branch, base_branch, summary):
 
 
 def report(records, started, stopped):
-    path = ROOT / "reports" / f"{started:%Y-%m-%d-%H%M%S}.md"
+    path = DATA / "reports" / f"{started:%Y-%m-%d-%H%M%S}.md"
     path.parent.mkdir(exist_ok=True)
     lines = [f"# Ночная смена {started:%Y-%m-%d %H:%M}", "",
              f"Задач: {len(records)}, оценка расхода: ${sum(r['cost'] for r in records):.2f}"]
@@ -537,11 +554,12 @@ def main():
     ap.add_argument("--list", action="store_true", help="show the queue and exit")
     ap.add_argument("--scheduled", action="store_true", help="exit if outside the configured window")
     args = ap.parse_args()
+    settle()
     started = dt.datetime.now()
     if args.scheduled and not CFG["window"][0] <= started.hour < CFG["window"][1]:
         # launchd runs a missed job on wake-up; do not start a night shift at 9 am.
         return print("outside the window, exit")
-    lock = open(ROOT / ".lock", "w")
+    lock = open(DATA / ".lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -559,7 +577,7 @@ def main():
             for t in tasks:
                 print(f"{t['repo']}#{t['num']} {t['title']}")
             return print(f"queued: {len(tasks)}")
-        logs = ROOT / "logs"
+        logs = DATA / "logs"
         logs.mkdir(exist_ok=True)
         STOP.unlink(missing_ok=True)
         emit("shift_start", count=len(tasks))

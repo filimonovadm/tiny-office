@@ -26,6 +26,13 @@ Every task uses the limit of the user's Claude subscription. Say so once.
 
 ## Changing the code
 
-`game.py` serves the page and keeps the queue, `dispatcher.py` runs `claude -p` in a separate worktree and checks the
-result, `orders.py` handles connected repositories, `room/index.html` is the whole page. No libraries. The rules for the
-room are in `night-rules.md`.
+- `game.py` only starts the game
+- `office/server.py` serves the page and keeps the queue
+- `office/dispatcher.py` runs `claude -p` in a separate worktree and checks the result
+- `office/orders.py` handles connected repositories
+- `room/index.html` is the whole page
+- `agents/` has the instructions of every agent, `rules/` the rules all of them follow
+- `site/` builds a version of the page without the server
+- `data/` is written by the game and never committed: queue, tasks, logs, copies of repositories
+
+No libraries.

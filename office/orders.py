@@ -232,7 +232,7 @@ def create(data, title, body):
 
 
 def clone(repo):
-    return d.ROOT / "work" / repo.replace("/", "__") / "clone"
+    return d.DATA / "work" / repo.replace("/", "__") / "clone"
 
 
 def check(data):
