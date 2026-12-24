@@ -28,11 +28,21 @@ flowchart LR
 
 ## Как подключить
 
-Откройте Claude Code и напишите:
+Нужен Mac (на Linux не проверяли), подписка Claude и аккаунт GitHub.
 
-> Поставь и запусти мне игру https://github.com/filimonovadm/tiny-office
+1. Поставьте [Claude Code](https://claude.com/claude-code) и остальное: `brew install python git gh`
+2. Войдите в оба аккаунта: `claude auth login` и `gh auth login`
+3. Скачайте и запустите игру:
 
-Дальше он всё сделает сам. От вас понадобится только войти в свои аккаунты Claude и GitHub, если вы ещё не вошли. Нужен Mac; на Linux не проверяли.
+```sh
+git clone https://github.com/filimonovadm/tiny-office.git
+cd tiny-office
+python3 game.py
+```
+
+Игра откроется в браузере. Нажмите дверь **GitHub**, подключите свой репозиторий и дайте первую задачу.
+
+> **Совет:** не хотите разбираться сами? Покажите этот репозиторий своему Claude, он всё расскажет и поможет поставить.
 
 ## Как выглядит
 
