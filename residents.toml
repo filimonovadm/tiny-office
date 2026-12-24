@@ -1,0 +1,27 @@
+# Кто живёт в офисе и что кому лучше поручать: по этому списку Claude подсказывает исполнителя.
+# Сами инструкции и должность лежат в папке agents/, их можно менять в игре, кнопка «Настроить».
+# Папка room/ сюда не относится: агенты не могут переписать себя сами.
+
+[boss]
+name = "Боря"
+role = "разработчик"
+about = "furniture and things: build, place, tidy the room"
+code = "new features, plain solid changes, clean-up, build scripts, configuration"
+
+[coder]
+name = "Соня"
+role = "дизайнер"
+about = "beauty: colours, light, decoration, animation of how things look"
+code = "interface, styles, texts people see, accessibility"
+
+[tester]
+name = "Лёва"
+role = "тестировщик"
+about = "mechanics: devices, rules, clicks, numbers, fixing what works wrong"
+code = "bugs, edge cases, tests, tricky logic"
+
+[courier]
+name = "Паша"
+role = "техписатель"
+about = "fun and daily life: the cat, games, holidays, what residents do and say"
+code = "documentation, examples, comments, helpful messages"

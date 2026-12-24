@@ -1,0 +1,17 @@
+/work/
+/logs/
+/reports/
+/.lock
+__pycache__/
+.DS_Store
+/state.json
+/state.tmp
+/.stop
+dist/
+/orders/
+/my-agents/
+/repos.json
+/repos.tmp
+/office.json
+/office.tmp
+/settings.toml

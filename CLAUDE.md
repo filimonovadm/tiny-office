@@ -1,0 +1,31 @@
+# Tiny office: notes for Claude
+
+A game that runs Claude Code agents on the user's own computer. Details for people: `docs/guide.md` (Russian).
+
+## If the user asks to install or start it
+
+Talk to the user in their language and do the steps yourself:
+
+1. Clone the repository if you are not inside it already. Ask where only if the home folder is a bad place.
+2. Check `python3 --version` (3.11 or newer), `git --version`, `gh --version`, `claude --version`. Tell the user what is
+   missing and ask before installing. On a Mac: `brew install python git gh`. Windows needs WSL, Linux is untested.
+3. Check the logins: `gh auth status` and `claude auth status`. If one is missing, ask the user to run `gh auth login` or
+   `claude auth login` in their own terminal. Never ask for passwords or tokens.
+4. Start `python3 game.py` in the background, from the repository folder. It opens http://127.0.0.1:8766 and has to keep
+   running while agents work.
+5. Tell the user what to press: the GitHub door to connect a repository, «Рабочие часы» to choose shifts,
+   «Дать задачу» to give a task. Do not connect repositories or give tasks yourself unless asked.
+
+Every task uses the limit of the user's Claude subscription. Say so once.
+
+## Rules
+
+- Never expose `game.py` to the network: it acts in the user's name.
+- Personal settings go to `settings.toml`, which git ignores. Do not edit `config.toml` for one person.
+- If Claude Code has several logins, set `claude_config_dir` in `settings.toml`.
+
+## Changing the code
+
+`game.py` serves the page and keeps the queue, `dispatcher.py` runs `claude -p` in a separate worktree and checks the
+result, `orders.py` handles connected repositories, `room/index.html` is the whole page. No libraries. The rules for the
+room are in `night-rules.md`.

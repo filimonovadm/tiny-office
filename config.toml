@@ -1,0 +1,31 @@
+# Общие настройки. Свои пишите в settings.toml: он главнее, и git его не видит.
+
+home = ""                # свой форк игры, "вы/tiny-office": тогда агенты смогут улучшать и сам офис
+boss = ""                # как к вам обращаться
+claude_config_dir = ""   # пусто: тот же вход, что у команды claude в терминале
+model = "sonnet"         # если у агента не указана своя
+auto_pr = true           # в своих репозиториях агент сам открывает pull request; в чужих всегда спрашивает
+
+max_tasks = 3            # для ночного запуска dispatcher.py без игры
+max_attempts = 2         # первая попытка + правки по упавшим проверкам
+timeout_minutes = 20     # на один запуск claude
+budget_usd = 2.0         # предел одного запуска в ценах API; с подписки деньги не списываются, тратится её лимит
+max_changed_lines = 400  # больше: задача уходит в «нужен совет»
+max_changed_lines_mine = 20000   # то же для своих репозиториев: там можно написать и целую программу
+window = [0, 24]
+
+git_url = "https://github.com/{}.git"   # для ключей SSH: "git@github.com:{}.git"
+allowed_authors = []     # чьи issue про сам офис можно брать; пусто: только владельца home
+protected = []
+
+# Когда агенты улучшают сам офис, им открыта только его комната. Сервер игры и правила закрыты от правок.
+[room]
+base = "main"
+only = ["room/"]
+
+[[room.checks]]
+name = "page script"
+run = "sed -n '/^<script>$/,/^<\\/script>$/p' room/index.html | sed '1d;$d' > .page.cjs; test -s .page.cjs && node --check .page.cjs; r=$?; rm -f .page.cjs; exit $r"
+[[room.checks]]
+name = "page token"
+run = "grep -q '\"__TOKEN__\"' room/index.html"
